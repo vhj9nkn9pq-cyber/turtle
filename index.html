@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Turtle Terminal Pro - Auto 20D</title>
+    <style>
+        :root { --primary: #4ade80; --bg: #09090b; --card: #18181b; --text: #fafafa; --accent: #facc15; }
+        body { font-family: 'Inter', system-ui, sans-serif; background-color: var(--bg); color: var(--text); display: flex; justify-content: center; padding: 20px; margin: 0; }
+        .card { background: var(--card); padding: 2rem; border-radius: 12px; shadow: 0 25px 50px -12px rgba(0,0,0,0.5); width: 100%; max-width: 500px; border: 1px solid #27272a; }
+        h2 { text-align: center; color: var(--primary); margin-bottom: 1.5rem; letter-spacing: -0.025em; }
+        .input-group { margin-bottom: 1.25rem; }
+        label { display: block; font-size: 0.75rem; color: #a1a1aa; margin-bottom: 0.5rem; text-transform: uppercase; font-weight: 600; }
+        input, select { width: 100%; padding: 0.75rem; border-radius: 8px; border: 1px solid #3f3f46; background: #09090b; color: white; font-size: 1rem; transition: border-color 0.2s; }
+        input:focus { border-color: var(--primary); outline: none; }
+        .btn-fetch { width: 100%; padding: 1rem; background: var(--primary); border: none; border-radius: 8px; color: #064e3b; font-weight: 800; cursor: pointer; font-size: 1rem; }
+        
+        .status-box { background: #27272a; padding: 1rem; border-radius: 8px; margin: 1.5rem 0; display: none; }
+        .status-row { display: flex; justify-content: space-between; margin-bottom: 0.75rem; font-size: 0.9rem; }
+        .status-row:last-child { margin-bottom: 0; }
+        .price-tag { color: var(--accent); font-weight: 700; font-family: monospace; }
+        
+        .action-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+        .btn-set { padding: 8px; border-radius: 6px; border: 1px solid #3f3f46; background: transparent; color: white; cursor: pointer; font-size: 0.7rem; font-weight: 600; }
+        .btn-set:hover { background: #3f3f46; }
+
+        .results { margin-top: 1.5rem; border-top: 1px solid #27272a; padding-top: 1.5rem; display: none; }
+        table { width: 100%; border-collapse: collapse; font-size: 0.9rem; margin-top: 1rem; }
+        th { text-align: left; color: #a1a1aa; padding-bottom: 8px; font-weight: 500; }
+        td { padding: 12px 0; border-bottom: 1px solid #27272a; }
+        .unit-badge { background: var(--primary); color: #064e3b; padding: 2px 8px; border-radius: 4px; font-weight: 700; }
+        
+        #loader { display: none; text-align: center; color: var(--accent); font-size: 0.8rem; margin: 1rem 0; }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <h2>🐢 Turtle Terminal Pro</h2>
+    
+    <div class="input-group">
+        <label>Symbol (Ticker)</label>
+        <div style="display: flex; gap: 8px;">
+            <input type="text" id="ticker" value="NVDA" style="text-transform: uppercase;">
+            <button onclick="fetchTurtleData()" class="btn-fetch" style="width: auto; padding: 0 20px;">NAČÍST</button>
+        </div>
+        <div id="loader">Analyzuji tržní data...</div>
+    </div>
+
+    <div id="statusBox" class="status-box">
+        <div class="status-row">
+            <span>20D High:</span> <span id="valHigh" class="price-tag">-</span>
+        </div>
+        <div class="status-row">
+            <span>20D Low:</span> <span id="valLow" class="price-tag">-</span>
+        </div>
+        <div class="status-row">
+            <span>ATR (N):</span> <span id="valATR" class="price-tag">-</span>
+        </div>
+        <div class="action-btns">
+            <button class="btn-set" onclick="setupPosition('long')">🟢 VSTUP LONG (High)</button>
+            <button class="btn-set" onclick="setupPosition('short')">🔴 VSTUP SHORT (Low)</button>
+        </div>
+    </div>
+
+    <div id="configSection" style="display:none; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 1.5rem;">
+        <div class="input-group">
+            <label>Kapitál ($)</label>
+            <input type="number" id="equity" value="100000" oninput="calculate()">
+        </div>
+        <div class="input-group">
+            <label>Risk na Unit (%)</label>
+            <input type="number" id="risk" value="1" oninput="calculate()">
+        </div>
+    </div>
+
+    <div class="results" id="results">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+            <span id="posType" style="font-weight: 700; text-transform: uppercase;">---</span>
+            <span class="unit-badge" id="unitSize">0 ks</span>
+        </div>
+        <table>
+            <thead>
+                <tr>
+                    <th>Unit</th>
+                    <th>Vstupní cena</th>
+                    <th>Stop Loss</th>
+                </tr>
+            </thead>
+            <tbody id="tableBody"></tbody>
+        </table>
+        <p style="font-size: 0.7rem; color: #71717a; margin-top: 1rem; line-height: 1.4;">
+            * Stop Loss se posouvá na uvedenou hladinu pro <b>všechny</b> otevřené unity v momentě aktivace daného unitu.
+        </p>
+    </div>
+</div>
+
+<script>
+const API_KEY = '688c866c6860485f9d08804ba57db08a';
+
+async function fetchTurtleData() {
+    const ticker = document.getElementById('ticker').value.trim().toUpperCase();
+    const loader = document.getElementById('loader');
+    const statusBox = document.getElementById('statusBox');
+    
+    loader.style.display = 'block';
+    statusBox.style.display = 'none';
+
+    try {
+        // Stáhneme ATR a historii svíček (potřebujeme 21 svíček, abychom viděli 20 minulých)
+        const urlATR = `https://api.twelvedata.com/atr?symbol=${ticker}&interval=1day&time_period=20&apikey=${API_KEY}`;
+        const urlTS = `https://api.twelvedata.com/time_series?symbol=${ticker}&interval=1day&outputsize=21&apikey=${API_KEY}`;
+
+        const [resATR, resTS] = await Promise.all([fetch(urlATR), fetch(urlTS)]);
+        const dATR = await resATR.json();
+        const dTS = await resTS.json();
+
+        if (dATR.status === 'error' || dTS.status === 'error') throw new Error(dATR.message || dTS.message);
+
+        // 1. Uložíme ATR
+        const atr = parseFloat(dATR.values[0].atr);
+        document.getElementById('valATR').innerText = atr.toFixed(4);
+
+        // 2. Vypočítáme High/Low z PŘEDCHOZÍCH 20 dní (slice 1 až 21 přeskočí dnešní neuzavřenou svíčku)
+        const history = dTS.values.slice(1, 21);
+        const high20 = Math.max(...history.map(s => parseFloat(s.high)));
+        const low20 = Math.min(...history.map(s => parseFloat(s.low)));
+
+        document.getElementById('valHigh').innerText = high20.toFixed(2);
+        document.getElementById('valLow').innerText = low20.toFixed(2);
+
+        statusBox.style.display = 'block';
+        loader.style.display = 'none';
+
+    } catch (e) {
+        alert("Chyba: " + e.message);
+        loader.style.display = 'none';
+    }
+}
+
+let currentMode = 'long';
+let basePrice = 0;
+
+function setupPosition(mode) {
+    currentMode = mode;
+    const high = parseFloat(document.getElementById('valHigh').innerText);
+    const low = parseFloat(document.getElementById('valLow').innerText);
+    
+    basePrice = (mode === 'long') ? high : low;
+    
+    document.getElementById('configSection').style.display = 'grid';
+    document.getElementById('posType').innerText = mode + " pozice @ " + basePrice.toFixed(2);
+    document.getElementById('posType').style.color = (mode === 'long') ? '#4ade80' : '#f87171';
+    
+    calculate();
+}
+
+function calculate() {
+    const atr = parseFloat(document.getElementById('valATR').innerText);
+    const equity = parseFloat(document.getElementById('equity').value);
+    const risk = parseFloat(document.getElementById('risk').value);
+    const results = document.getElementById('results');
+
+    if (!basePrice || !atr) return;
+
+    const dollarRisk = equity * (risk / 100);
+    const unitSize = Math.floor(dollarRisk / atr);
+    
+    document.getElementById('unitSize').innerText = unitSize.toLocaleString() + " ks / Unit";
+    
+    const tbody = document.getElementById('tableBody');
+    tbody.innerHTML = '';
+
+    for (let i = 1; i <= 4; i++) {
+        let entry, sl;
+        if (currentMode === 'long') {
+            entry = basePrice + ((i - 1) * 0.5 * atr);
+            sl = entry - (2 * atr);
+        } else {
+            entry = basePrice - ((i - 1) * 0.5 * atr);
+            sl = entry + (2 * atr);
+        }
+
+        tbody.innerHTML += `
+            <tr>
+                <td>Unit ${i}</td>
+                <td style="font-weight:700">${entry.toFixed(2)}</td>
+                <td style="color: ${currentMode === 'long' ? '#f87171' : '#4ade80'}">${sl.toFixed(2)}</td>
+            </tr>
+        `;
+    }
+    results.style.display = 'block';
+}
+</script>
+
+</body>
+</html>
